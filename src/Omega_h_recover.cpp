@@ -67,24 +67,25 @@ void diffuse_to_exterior(
   auto visited = *p_visited;
   auto new_data = deep_copy(v_data);
   auto new_visited = deep_copy(visited);
-  auto v2v = mesh->ask_star(VERT);
-  auto v2vv = v2v.a2ab;
-  auto vv2v = v2v.ab2b;
+  auto v2v = mesh->ask_star(VERT); //vertices adjacent to vertices via faces (2d) or regions (3d)
+  auto v2vv = v2v.a2ab; //offset
+  auto vv2v = v2v.ab2b; //values
   auto f = OMEGA_H_LAMBDA(LO v) {
-    if (visited[v]) return;
+    if (visited[v]) return; //process only unvisited verts
     Int nadj = 0;
+    //count number of adj vertices that have been visited
     for (auto vv = v2vv[v]; vv < v2vv[v + 1]; ++vv) {
       auto ov = vv2v[vv];
       if (visited[ov]) ++nadj;
     }
-    if (!nadj) return;
-    for (Int comp = 0; comp < ncomps; ++comp) {
+    if (!nadj) return; //the unvisited vertex has to be adjacent to at least one visited vertex
+    for (Int comp = 0; comp < ncomps; ++comp) { //HERE
       Real sum = 0.0;
       for (auto vv = v2vv[v]; vv < v2vv[v + 1]; ++vv) {
         auto ov = vv2v[vv];
         if (visited[ov]) sum += v_data[ov * ncomps + comp];
       }
-      new_data[v * ncomps + comp] = sum / nadj;
+      new_data[v * ncomps + comp] = sum / nadj; //average of adj visited vertices
     }
     new_visited[v] = 1;
   };
@@ -105,7 +106,7 @@ Reals evaluate_coeffs_dim(Mesh* mesh, Reals v_coeffs, Int ncomps) {
     auto x = get_vector<dim>(coords, v);
     for (Int comp = 0; comp < ncomps; ++comp) {
       auto coeffs = get_vector<dim + 1>(v_coeffs, v * ncomps + comp);
-      auto val = eval_polynomial(coeffs, x);
+      auto val = eval_polynomial(coeffs, x); // val=coeffs(0)+sum(coeffs(i+1)*x(i)) //coeffs: vector of field partial derivatives (gradients)
       out[v * ncomps + comp] = val;
     }
   };
@@ -141,11 +142,11 @@ Reals project_by_fit(Mesh* mesh, Reals e_data) {
   auto dim = mesh->dim();
   auto v_coeffs = get_interior_coeffs(mesh, e_data, ncomps);
   auto class_dim = mesh->get_array<I8>(VERT, "class_dim");
-  auto visited = each_eq_to(class_dim, I8(dim));
-  while (mesh->comm()->reduce_or(get_min(visited) == 0)) {
-    diffuse_to_exterior(mesh, &v_coeffs, ncomps * (dim + 1), &visited);
+  auto visited = each_eq_to(class_dim, I8(dim)); //mark vertices classified on faces (2d) or regions (3d): these are interior vertices
+  while (mesh->comm()->reduce_or(get_min(visited) == 0)) { //loop until all vertices are visited
+    diffuse_to_exterior(mesh, &v_coeffs, ncomps * (dim + 1), &visited); //unvisited verts get assigned average of visited neighbors values
   }
-  return evaluate_coeffs(mesh, v_coeffs, ncomps);
+  return evaluate_coeffs(mesh, v_coeffs, ncomps); // val[vtx,comp] = gradient(0) + sum(i=[1:numComps),gradients(i)*coordinates(i))
 }
 
 Reals project_by_average(Mesh* mesh, Reals e_data) {
@@ -173,16 +174,16 @@ OMEGA_H_INLINE Matrix<dim, dim> get_simplex_jacobian(
 template <Int dim>
 Reals derive_element_gradients_dim(Mesh* mesh, Reals vert_values) {
   auto coords = mesh->coords();
-  auto ev2v = mesh->ask_elem_verts();
-  auto out = Write<Real>(mesh->nelems() * dim);
+  auto ev2v = mesh->ask_elem_verts(); // vertices bounding each element
+  auto out = Write<Real>(mesh->nelems() * dim); //
   auto f = OMEGA_H_LAMBDA(LO e) {
-    auto evv2v = gather_verts<dim + 1>(ev2v, e);
-    auto evv2u = gather_scalars<dim + 1>(vert_values, evv2v);
+    auto evv2v = gather_verts<dim + 1>(ev2v, e); //verts bounding element e
+    auto evv2u = gather_scalars<dim + 1>(vert_values, evv2v); //field values associated with the bounding verts
     Vector<dim> du_dxi;
-    for (Int i = 0; i < dim; ++i) du_dxi[i] = evv2u[i + 1] - evv2u[0];
-    auto evv2x = gather_vectors<dim + 1, dim>(coords, evv2v);
+    for (Int i = 0; i < dim; ++i) du_dxi[i] = evv2u[i + 1] - evv2u[0]; //partial derivative of 'u' (the field) with respect to 'x_i' (local coordinates)
+    auto evv2x = gather_vectors<dim + 1, dim>(coords, evv2v); //coordinates of the bounding verts
     Matrix<dim, dim> dx_dxi = get_simplex_jacobian<dim>(evv2x);
-    auto dxi_dx = invert(dx_dxi);
+    auto dxi_dx = invert(dx_dxi); //partial derivatives of x_i with respect to x (real space)
     auto du_dx = dxi_dx * du_dxi;
     set_vector(out, e, du_dx);
   };
