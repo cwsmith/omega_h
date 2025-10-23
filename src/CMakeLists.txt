@@ -663,6 +663,10 @@ if(BUILD_TESTING)
   osh_add_exe(shape_test)
   test_basefunc(run_shape_test 1 ./shape_test)
 
+  osh_add_exe(test_array_copy_count)
+  list(APPEND TEST_EXES test_array_copy_count)
+  test_basefunc(run_test_array_copy_count 1 ./test_array_copy_count)
+
   if(Omega_h_USE_MPI)
     test_func(describe_partitioned 2 ./describe ${CMAKE_SOURCE_DIR}/meshes/box_3d_2p.osh)
   else()
